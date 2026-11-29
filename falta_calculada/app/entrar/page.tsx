@@ -1,22 +1,40 @@
 ﻿"use client";
 
-/** Login / cadastro — e-mail + senha (Supabase Auth). */
+/** Login / cadastro — e-mail + senha (API própria em /api/auth). */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { Heart, Loader2 } from "lucide-react";
-import { getSupabase } from "@/lib/supabase";
+import { Check, Heart, Loader2 } from "lucide-react";
 import { useSync } from "@/lib/sync";
+
+/** Lê a query string sem quebrar a hidratação (servidor → snapshot vazio). */
+const subscribeSearch = () => () => {};
+const getSearchSnapshot = () => window.location.search;
+const getSearchServerSnapshot = () => "";
 
 export default function EntrarPage() {
   const router = useRouter();
-  const { session, ready } = useSync();
+  const { session, ready, refreshSession } = useSync();
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // retorno do link de confirmação de e-mail (?verificado=1 / ?erro=…)
+  const params = new URLSearchParams(
+    useSyncExternalStore(subscribeSearch, getSearchSnapshot, getSearchServerSnapshot),
+  );
+  const urlNotice = params.get("verificado")
+    ? "E-mail confirmado! Agora é só entrar."
+    : null;
+  const urlError = params.get("erro")
+    ? "Não foi possível confirmar o e-mail. O link pode ter expirado — faça login e peça outro."
+    : null;
+  const shownNotice = notice ?? urlNotice;
+  const shownError = error ?? urlError;
 
   // já logado → vai direto para a home
   useEffect(() => {
@@ -26,45 +44,29 @@ export default function EntrarPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setNotice(null);
     setBusy(true);
-    const supabase = getSupabase();
     try {
-      if (mode === "signup") {
-        const { data: signUpData, error: err } = await supabase.auth.signUp({
+      const res = await fetch(`/api/auth/${mode === "signup" ? "signup" : "login"}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           email: email.trim(),
           password,
-          options: { data: { display_name: name.trim() } },
-        });
-        if (err) throw err;
-        // cria o perfil de exibição
-        const { data: sess } = await supabase.auth.getSession();
-        if (sess.session) {
-          await supabase.from("profiles").upsert({
-            user_id: sess.session.user.id,
-            display_name: name.trim() || email.split("@")[0],
-          });
-        } else if (signUpData.user) {
-          // Supabase exigiu confirmação de e-mail (não vem sessão)
-          setError(
-            "Conta criada! Confirme pelo e-mail que enviamos e depois faça login.",
-          );
-          setMode("login");
-          return;
-        }
-      } else {
-        const { error: err } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (err) throw err;
+          ...(mode === "signup" ? { displayName: name.trim() } : {}),
+        }),
+      });
+      const out = (await res.json().catch(() => null)) as
+        | { error?: string }
+        | null;
+      if (!res.ok) {
+        setError(out?.error ?? "Não foi possível continuar.");
+        return;
       }
-      router.push("/");
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? traduzErro(err.message)
-          : "Não foi possível continuar.",
-      );
+      // atualiza a sessão no provider; o efeito acima leva para a home
+      await refreshSession();
+    } catch {
+      setError("Falha de conexão. Verifique sua internet e tente de novo.");
     } finally {
       setBusy(false);
     }
@@ -116,18 +118,24 @@ export default function EntrarPage() {
           <input
             type="password"
             required
-            minLength={6}
+            minLength={mode === "signup" ? 8 : 1}
             autoComplete={mode === "login" ? "current-password" : "new-password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="mínimo 6 caracteres"
+            placeholder={mode === "signup" ? "mínimo 8 caracteres" : ""}
             className="rounded-xl border border-white/10 bg-surface-raised px-3 py-2.5"
           />
         </label>
 
-        {error && (
+        {shownNotice && (
+          <p role="status" className="flex items-center gap-2 text-sm text-success">
+            <Check className="h-4 w-4" aria-hidden /> {shownNotice}
+          </p>
+        )}
+
+        {shownError && (
           <p role="alert" className="text-sm text-danger">
-            {error}
+            {shownError}
           </p>
         )}
 
@@ -146,6 +154,7 @@ export default function EntrarPage() {
         onClick={() => {
           setMode(mode === "login" ? "signup" : "login");
           setError(null);
+          setNotice(null);
         }}
         className="text-center text-sm text-muted underline-offset-4 hover:text-foreground hover:underline"
       >
@@ -155,14 +164,4 @@ export default function EntrarPage() {
       </button>
     </div>
   );
-}
-
-function traduzErro(msg: string): string {
-  if (msg.includes("Invalid login credentials"))
-    return "E-mail ou senha incorretos.";
-  if (msg.includes("already registered"))
-    return "Este e-mail já tem conta. Faça login.";
-  if (msg.includes("Password should be at least"))
-    return "A senha precisa ter no mínimo 6 caracteres.";
-  return msg;
 }

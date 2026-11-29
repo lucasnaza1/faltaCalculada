@@ -98,6 +98,12 @@ export function replaceData(next: AppData) {
   persist(next, { fromSync: true });
 }
 
+/** Importa um documento externo (backup do usuário) — substitui o local e
+ * dispara o push, para subir a cópia restaurada à nuvem. */
+export function importData(next: AppData) {
+  persist(next);
+}
+
 /** Assina mutações locais (para o SyncProvider fazer push debounced). */
 export function subscribeMutations(listener: () => void): () => void {
   mutationListeners.add(listener);

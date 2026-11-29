@@ -1,26 +1,27 @@
 "use client";
 
-/** Configurações: aparência (tema), vínculo do casal e logout. */
+/** Configurações: aparência (tema), vínculo do casal, backup e logout. */
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, Heart, Loader2, LogOut, Moon, Sun } from "lucide-react";
-import { getSupabase } from "@/lib/supabase";
+import {
+  Check,
+  Copy,
+  Download,
+  Heart,
+  Loader2,
+  LogOut,
+  MailWarning,
+  Moon,
+  Sun,
+  Upload,
+} from "lucide-react";
+import { getSnapshot, importData } from "@/lib/store";
 import { useSync } from "@/lib/sync";
 import { useTheme } from "@/lib/theme";
+import type { AppData } from "@/lib/types";
 import { PartnerSwitch } from "@/components/PartnerSwitch";
 
-function randomCode(): string {
-  // sem caracteres ambíguos (0/O, 1/I/L)
-  const chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-  let code = "";
-  const bytes = new Uint8Array(6);
-  crypto.getRandomValues(bytes);
-  for (const b of bytes) code += chars[b % chars.length];
-  return code;
-}
-
 export default function ConfiguracoesPage() {
-  const supabase = getSupabase();
   const { session, partner, refreshPartner, signOut } = useSync();
   const { theme, toggle } = useTheme();
 
@@ -31,38 +32,36 @@ export default function ConfiguracoesPage() {
   const [acceptBusy, setAcceptBusy] = useState(false);
   const [acceptError, setAcceptError] = useState<string | null>(null);
   const [accepted, setAccepted] = useState(false);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const [importedOk, setImportedOk] = useState(false);
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendOk, setResendOk] = useState(false);
 
   useEffect(() => {
     if (!session) return;
     // carrega convite ativo (não usado, não expirado)
     void (async () => {
-      const { data } = await supabase
-        .from("pair_invites")
-        .select("code, expires_at, used")
-        .eq("created_by", session.user.id)
-        .eq("used", false)
-        .gt("expires_at", new Date().toISOString())
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      setInvite(data?.code ?? null);
+      try {
+        const res = await fetch("/api/couple/invite");
+        if (!res.ok) return;
+        const out = (await res.json()) as { code: string | null };
+        setInvite(out.code);
+      } catch {
+        // silencioso
+      }
     })();
-  }, [session, supabase]);
+  }, [session]);
 
   const generateInvite = useCallback(async () => {
-    if (!session) return;
     setInviteBusy(true);
     try {
-      const code = randomCode();
-      const { error } = await supabase.from("pair_invites").insert({
-        code,
-        created_by: session.user.id,
-      });
-      if (!error) setInvite(code);
+      const res = await fetch("/api/couple/invite", { method: "POST" });
+      const out = (await res.json().catch(() => null)) as { code?: string } | null;
+      if (res.ok && out?.code) setInvite(out.code);
     } finally {
       setInviteBusy(false);
     }
-  }, [session, supabase]);
+  }, []);
 
   async function acceptInvite(e: React.FormEvent) {
     e.preventDefault();
@@ -70,22 +69,70 @@ export default function ConfiguracoesPage() {
     setAcceptBusy(true);
     setAcceptError(null);
     try {
-      const { data, error } = await supabase.rpc("accept_invite", {
-        p_code: codeInput.trim().toUpperCase(),
+      const res = await fetch("/api/couple/accept", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: codeInput.trim().toUpperCase() }),
       });
-      if (error) throw error;
-      if (data === true) {
+      const out = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (res.ok) {
         setAccepted(true);
         refreshPartner();
       } else {
         setAcceptError(
-          "Código inválido, expirado ou já usado. Peça um novo.",
+          out?.error ?? "Código inválido, expirado ou já usado. Peça um novo.",
         );
       }
     } catch {
       setAcceptError("Não foi possível aceitar o convite. Tente de novo.");
     } finally {
       setAcceptBusy(false);
+    }
+  }
+
+  async function resendVerification() {
+    setResendBusy(true);
+    setResendOk(false);
+    try {
+      const res = await fetch("/api/auth/resend-verification", { method: "POST" });
+      if (res.ok) setResendOk(true);
+    } finally {
+      setResendBusy(false);
+    }
+  }
+
+  function exportBackup() {
+    const doc = getSnapshot();
+    const blob = new Blob([JSON.stringify(doc, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `faltacalculada-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function importBackup(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // permite reimportar o mesmo arquivo depois
+    if (!file) return;
+    setBackupError(null);
+    setImportedOk(false);
+    try {
+      const parsed = JSON.parse(await file.text()) as AppData;
+      if (!parsed || !Array.isArray(parsed.semesters)) throw new Error("formato");
+      const ok = window.confirm(
+        "Isso substitui todos os dados atuais deste dispositivo. Continuar?",
+      );
+      if (!ok) return;
+      importData(parsed);
+      setImportedOk(true);
+    } catch {
+      setBackupError(
+        "Não foi possível ler o arquivo. Use um backup gerado pelo app.",
+      );
     }
   }
 
@@ -99,10 +146,41 @@ export default function ConfiguracoesPage() {
       <header>
         <h1 className="text-2xl font-bold tracking-tight">Configurações</h1>
         <p className="mt-1 text-sm text-muted">
-          {session.user.email}
+          {session.email}
           {partner && ` · conectado com ${partner.displayName}`}
         </p>
       </header>
+
+      {/* -------------------------------------------- confirmação de e-mail */}
+      {!session.emailVerified && (
+        <section
+          aria-labelledby="verificar-email"
+          className="flex flex-col gap-3 rounded-2xl border border-warning/30 bg-warning/10 p-4"
+        >
+          <h2 id="verificar-email" className="flex items-center gap-2 font-semibold">
+            <MailWarning className="h-4 w-4 text-warning" aria-hidden />
+            Confirme seu e-mail
+          </h2>
+          <p className="text-sm text-muted">
+            Enviamos um link de confirmação para <strong>{session.email}</strong>.
+            Confirmar mantém a conta protegida.
+          </p>
+          <button
+            type="button"
+            onClick={() => void resendVerification()}
+            disabled={resendBusy}
+            className="flex items-center justify-center gap-2 rounded-xl border border-soft py-2.5 text-sm font-medium text-muted transition-colors hover:text-foreground disabled:opacity-60"
+          >
+            {resendBusy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+            Reenviar e-mail
+          </button>
+          {resendOk && (
+            <p className="flex items-center gap-2 text-sm text-success">
+              <Check className="h-4 w-4" aria-hidden /> Link reenviado.
+            </p>
+          )}
+        </section>
+      )}
 
       {/* ------------------------------------------------------- aparência */}
       <section
@@ -244,6 +322,47 @@ export default function ConfiguracoesPage() {
           </section>
         </>
       )}
+
+      {/* -------------------------------------------------- backup dos dados */}
+      <section
+        aria-labelledby="backup"
+        className="flex flex-col gap-3 rounded-2xl border border-soft bg-surface p-4"
+      >
+        <h2 id="backup" className="font-semibold">
+          Backup dos dados
+        </h2>
+        <p className="text-sm text-muted">
+          Exporte uma cópia dos seus dados ou restaure a partir de um arquivo.
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={exportBackup}
+            className="flex items-center justify-center gap-2 rounded-xl border border-soft py-2.5 text-sm font-medium text-muted transition-colors hover:text-foreground"
+          >
+            <Download className="h-4 w-4" aria-hidden /> Exportar
+          </button>
+          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-soft py-2.5 text-sm font-medium text-muted transition-colors hover:text-foreground">
+            <Upload className="h-4 w-4" aria-hidden /> Importar
+            <input
+              type="file"
+              accept="application/json,.json"
+              onChange={importBackup}
+              className="hidden"
+            />
+          </label>
+        </div>
+        {importedOk && (
+          <p className="flex items-center gap-2 text-sm text-success">
+            <Check className="h-4 w-4" aria-hidden /> Dados restaurados.
+          </p>
+        )}
+        {backupError && (
+          <p role="alert" className="text-sm text-danger">
+            {backupError}
+          </p>
+        )}
+      </section>
 
       <button
         type="button"
