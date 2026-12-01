@@ -1,32 +1,32 @@
 /** DTOs de auth — tipos + serialização, sem dependências de servidor
  * (podem ser importados por componentes client). */
 
-import type { User } from "@prisma/client";
+import type { Usuario } from "@prisma/client";
 
-export interface UserDto {
+export interface UsuarioDto {
   id: string;
   email: string;
-  displayName: string | null;
-  emailVerified: boolean;
+  nomeExibicao: string | null;
+  emailVerificado: boolean;
 }
 
-export interface PartnerInfo {
-  userId: string;
-  displayName: string;
+export interface InfoParceiro {
+  usuarioId: string;
+  nomeExibicao: string;
 }
 
-export interface MeResponse {
-  user: UserDto;
+export interface RespostaEu {
+  usuario: UsuarioDto;
 }
 
 /** Converte o registro Prisma no que é seguro expor ao cliente (sem hash de senha). */
-export function toUserDto(
-  user: Pick<User, "id" | "email" | "displayName" | "emailVerified">,
-): UserDto {
+export function paraUsuarioDto(
+  usuario: Pick<Usuario, "id" | "email" | "nomeExibicao" | "emailVerificado">,
+): UsuarioDto {
   return {
-    id: user.id,
-    email: user.email,
-    displayName: user.displayName,
-    emailVerified: user.emailVerified !== null,
+    id: usuario.id,
+    email: usuario.email,
+    nomeExibicao: usuario.nomeExibicao,
+    emailVerificado: usuario.emailVerificado !== null,
   };
 }

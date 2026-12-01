@@ -1,58 +1,58 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth/dal";
+import { obterUsuarioAtual } from "@/lib/auth/dal";
 
 /** POST /api/couple/accept — vincula o casal a partir de um código. */
 export async function POST(request: Request) {
-  const user = await getCurrentUser();
-  if (!user) {
+  const usuario = await obterUsuarioAtual();
+  if (!usuario) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   }
-  if (user.coupleId) {
+  if (usuario.casalId) {
     return NextResponse.json({ error: "Você já está vinculado." }, { status: 400 });
   }
 
-  const body = (await request.json().catch(() => null)) as { code?: unknown } | null;
-  const code = String(body?.code ?? "").trim().toUpperCase();
-  if (code.length < 4) {
+  const corpo = (await request.json().catch(() => null)) as { codigo?: unknown } | null;
+  const codigo = String(corpo?.codigo ?? "").trim().toUpperCase();
+  if (codigo.length < 4) {
     return NextResponse.json({ error: "Código inválido." }, { status: 400 });
   }
 
   try {
-    const invite = await prisma.pairInvite.findUnique({ where: { code } });
-    if (!invite || invite.used || invite.expiresAt.getTime() < Date.now()) {
+    const convite = await prisma.convitePar.findUnique({ where: { codigo } });
+    if (!convite || convite.usado || convite.expiraEm.getTime() < Date.now()) {
       return NextResponse.json(
         { error: "Código inválido, expirado ou já usado. Peça um novo." },
         { status: 400 },
       );
     }
-    if (invite.createdById === user.id) {
+    if (convite.criadoPorId === usuario.id) {
       return NextResponse.json(
         { error: "Você não pode usar o seu próprio convite." },
         { status: 400 },
       );
     }
 
-    const creator = await prisma.user.findUnique({
-      where: { id: invite.createdById },
-      select: { id: true, coupleId: true },
+    const criador = await prisma.usuario.findUnique({
+      where: { id: convite.criadoPorId },
+      select: { id: true, casalId: true },
     });
-    if (!creator || creator.coupleId) {
+    if (!criador || criador.casalId) {
       return NextResponse.json(
         { error: "Quem enviou o convite já está vinculado." },
         { status: 400 },
       );
     }
 
-    const couple = await prisma.couple.create({ data: {} });
+    const casal = await prisma.casal.create({ data: {} });
     await prisma.$transaction([
-      prisma.user.updateMany({
-        where: { id: { in: [creator.id, user.id] } },
-        data: { coupleId: couple.id },
+      prisma.usuario.updateMany({
+        where: { id: { in: [criador.id, usuario.id] } },
+        data: { casalId: casal.id },
       }),
-      prisma.pairInvite.update({
-        where: { id: invite.id },
-        data: { used: true },
+      prisma.convitePar.update({
+        where: { id: convite.id },
+        data: { usado: true },
       }),
     ]);
 

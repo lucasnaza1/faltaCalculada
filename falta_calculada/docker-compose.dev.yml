@@ -1,0 +1,23 @@
+# docker-compose.dev.yml — ambiente local de desenvolvimento (apenas o Postgres).
+# Uso: docker compose -f docker-compose.dev.yml up -d
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: faltacalc
+      POSTGRES_PASSWORD: faltacalc
+      POSTGRES_DB: faltacalc
+    ports:
+      # 5433 no host para não conflitar com um Postgres local em 5432
+      - "5433:5432"
+    volumes:
+      - faltacalc_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U faltacalc -d faltacalc"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  faltacalc_pg:

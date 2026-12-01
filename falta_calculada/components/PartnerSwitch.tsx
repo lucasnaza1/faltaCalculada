@@ -7,18 +7,25 @@
 import { CloudOff, Eye, RefreshCw } from "lucide-react";
 import { useSync } from "@/lib/sync";
 
-function hasSubjects(d: { semesters?: Array<{ subjects: Array<unknown> }> } | null): boolean {
+function temMaterias(d: { semesters?: Array<{ subjects: Array<unknown> }> } | null): boolean {
   return !!d?.semesters?.some((s) => s.subjects.length > 0);
 }
 
 export function PartnerSwitch() {
-  const { partner, partnerData, viewingPartner, setViewingPartner, status, refreshPartner, sessionData } =
-    useSync();
+  const {
+    parceiro,
+    dadosParceiro,
+    exibindoParceiro,
+    definirExibindoParceiro,
+    estado,
+    atualizarParceiro,
+    dadosSessao,
+  } = useSync();
 
-  if (!partner || !partnerData) return null;
+  if (!parceiro || !dadosParceiro) return null;
 
-  const selfEmpty = !hasSubjects(sessionData);
-  const partnerEmpty = !hasSubjects(partnerData);
+  const selfEmpty = !temMaterias(dadosSessao);
+  const partnerEmpty = !temMaterias(dadosParceiro);
   // sem matérias em nenhum dos lados: nada para alternar
   if (selfEmpty && partnerEmpty) return null;
 
@@ -38,12 +45,12 @@ export function PartnerSwitch() {
       >
         <button
           type="button"
-          onClick={() => setViewingPartner(false)}
+          onClick={() => definirExibindoParceiro(false)}
           disabled={selfEmpty}
-          aria-pressed={!viewingPartner}
+          aria-pressed={!exibindoParceiro}
           title={selfEmpty ? "Você ainda não tem matérias cadastradas" : undefined}
           className={`flex-1 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-            !viewingPartner
+            !exibindoParceiro
               ? "bg-primary text-white"
               : selfEmpty
                 ? "cursor-not-allowed text-muted/50"
@@ -55,35 +62,35 @@ export function PartnerSwitch() {
         <button
           type="button"
           onClick={() => {
-            refreshPartner();
-            setViewingPartner(true);
+            atualizarParceiro();
+            definirExibindoParceiro(true);
           }}
           disabled={partnerEmpty}
-          aria-pressed={viewingPartner}
+          aria-pressed={exibindoParceiro}
           title={partnerEmpty ? "Parceiro(a) sem matérias cadastradas" : undefined}
           className={`flex-1 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-            viewingPartner
+            exibindoParceiro
               ? "bg-primary text-white"
               : partnerEmpty
                 ? "cursor-not-allowed text-muted/50"
                 : "text-muted hover:text-foreground"
           }`}
         >
-          {partner.displayName}
+          {parceiro.nomeExibicao}
         </button>
       </div>
 
       <p className="flex items-center gap-1.5 text-xs text-muted">
-        {viewingPartner ? (
+        {exibindoParceiro ? (
           <>
             <Eye className="h-3.5 w-3.5" aria-hidden /> exibindo os dados de{" "}
-            {partner.displayName} (somente leitura)
+            {parceiro.nomeExibicao} (somente leitura)
           </>
-        ) : status === "syncing" ? (
+        ) : estado === "syncing" ? (
           <>
             <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> sincronizando
           </>
-        ) : status === "error" ? (
+        ) : estado === "error" ? (
           <>
             <CloudOff className="h-3.5 w-3.5 text-warning" aria-hidden />
             <span className="text-warning">sync falhou</span>

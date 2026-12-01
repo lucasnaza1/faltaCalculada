@@ -1,31 +1,34 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth/dal";
-import type { PartnerInfo } from "@/lib/auth/dto";
+import { obterUsuarioAtual } from "@/lib/auth/dal";
+import type { InfoParceiro } from "@/lib/auth/dto";
 
 /** GET /api/couple — dados do parceiro(a), se houver vínculo. */
 export async function GET() {
-  const user = await getCurrentUser();
-  if (!user) {
+  const usuario = await obterUsuarioAtual();
+  if (!usuario) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   }
 
-  if (!user.coupleId) {
-    return NextResponse.json({ partner: null, partnerData: null });
+  if (!usuario.casalId) {
+    return NextResponse.json({ parceiro: null, dadosParceiro: null });
   }
 
-  const partner = await prisma.user.findFirst({
-    where: { coupleId: user.coupleId, id: { not: user.id } },
-    select: { id: true, displayName: true, document: { select: { data: true } } },
+  const parceiro = await prisma.usuario.findFirst({
+    where: { casalId: usuario.casalId, id: { not: usuario.id } },
+    select: { id: true, nomeExibicao: true, documento: { select: { dados: true } } },
   });
 
-  if (!partner) {
-    return NextResponse.json({ partner: null, partnerData: null });
+  if (!parceiro) {
+    return NextResponse.json({ parceiro: null, dadosParceiro: null });
   }
 
-  const info: PartnerInfo = {
-    userId: partner.id,
-    displayName: partner.displayName ?? "Parceiro(a)",
+  const info: InfoParceiro = {
+    usuarioId: parceiro.id,
+    nomeExibicao: parceiro.nomeExibicao ?? "Parceiro(a)",
   };
-  return NextResponse.json({ partner: info, partnerData: partner.document?.data ?? null });
+  return NextResponse.json({
+    parceiro: info,
+    dadosParceiro: parceiro.documento?.dados ?? null,
+  });
 }

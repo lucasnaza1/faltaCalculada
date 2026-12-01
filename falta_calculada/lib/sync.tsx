@@ -1,6 +1,6 @@
 "use client";
 
-/** SyncProvider — sincroniza o documento AppData com a API própria (Prisma/Postgres).
+/** ProvedorSync — sincroniza o documento AppData com a API própria (Prisma/Postgres).
  *
  * Estratégia document-based (1 linha JSONB por usuário, versionada por `rev`):
  * - Pull ao logar / ao focar o app: heurística de "peso" decide quem vence.
@@ -27,12 +27,12 @@ import {
   subscribe,
   subscribeMutations,
 } from "./store";
-import type { PartnerInfo, UserDto } from "./auth/dto";
+import type { InfoParceiro, UsuarioDto } from "./auth/dto";
 
-export type SyncStatus = "idle" | "syncing" | "synced" | "error";
+export type EstadoSync = "idle" | "syncing" | "synced" | "error";
 
 /** peso do documento: nº de registros reais (matérias + faltas + eventos) */
-function docWeight(d: AppData | null | undefined): number {
+function pesoDocumento(d: AppData | null | undefined): number {
   if (!d?.semesters?.length) return -1;
   let w = 0;
   for (const sem of d.semesters) {
@@ -44,69 +44,69 @@ function docWeight(d: AppData | null | undefined): number {
 }
 
 /** documento tem ao menos uma matéria cadastrada? */
-function hasSubjects(d: AppData | null | undefined): boolean {
+function temMaterias(d: AppData | null | undefined): boolean {
   return !!d?.semesters?.some((s) => s.subjects.length > 0);
 }
 
-interface SyncState {
+interface EstadoSincronizacao {
   /** usuário logado (null = deslogado) */
-  session: UserDto | null;
+  sessao: UsuarioDto | null;
   /** true quando a checagem inicial de sessão terminou */
-  ready: boolean;
-  status: SyncStatus;
-  partner: PartnerInfo | null;
-  partnerData: AppData | null;
+  pronto: boolean;
+  estado: EstadoSync;
+  parceiro: InfoParceiro | null;
+  dadosParceiro: AppData | null;
   /** documento local do usuário logado (para checagens de UI) */
-  sessionData: AppData | null;
+  dadosSessao: AppData | null;
   /** true quando a UI está exibindo os dados do parceiro (somente leitura) */
-  viewingPartner: boolean;
-  setViewingPartner: (v: boolean) => void;
+  exibindoParceiro: boolean;
+  definirExibindoParceiro: (v: boolean) => void;
   /** modo leitura: mutações bloqueadas */
-  readOnly: boolean;
-  refreshPartner: () => void;
+  somenteLeitura: boolean;
+  atualizarParceiro: () => void;
   /** relê a sessão em /api/me (usado após login/cadastro) */
-  refreshSession: () => Promise<void>;
-  signOut: () => Promise<void>;
+  atualizarSessao: () => Promise<void>;
+  sair: () => Promise<void>;
 }
 
-const SyncContext = createContext<SyncState | null>(null);
+const ContextoSync = createContext<EstadoSincronizacao | null>(null);
 
-const PUSH_DEBOUNCE_MS = 1500;
-const PARTNER_POLL_MS = 60_000;
-const STORAGE_KEY = "falta-calculada:v1";
+const DEBOUNCE_PUSH_MS = 1500;
+const INTERVALO_POLL_PARCEIRO_MS = 60_000;
+const CHAVE_ARMAZENAMENTO = "falta-calculada:v1";
 
-export function SyncProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = useState<UserDto | null>(null);
-  const [ready, setReady] = useState(false);
-  const [status, setStatus] = useState<SyncStatus>("idle");
-  const [partner, setPartner] = useState<PartnerInfo | null>(null);
-  const [partnerData, setPartnerData] = useState<AppData | null>(null);
+export function ProvedorSync({ children }: { children: React.ReactNode }) {
+  const [sessao, setSessao] = useState<UsuarioDto | null>(null);
+  const [pronto, setPronto] = useState(false);
+  const [estado, setEstado] = useState<EstadoSync>("idle");
+  const [parceiro, setParceiro] = useState<InfoParceiro | null>(null);
+  const [dadosParceiro, setDadosParceiro] = useState<AppData | null>(null);
   /** documento local — espelha o store para a UI */
-  const localData = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const [viewingPartner, setViewingPartnerState] = useState(false);
+  const dadosLocais = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const [exibindoParceiro, setExibindoParceiroEstado] = useState(false);
 
-  const sessionRef = useRef<UserDto | null>(null);
+  const sessaoRef = useRef<UsuarioDto | null>(null);
   const revRef = useRef(0);
-  const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timerPush = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    sessionRef.current = session;
-  }, [session]);
+    sessaoRef.current = sessao;
+  }, [sessao]);
 
-  const setViewingPartner = useCallback((v: boolean) => {
-    setViewingPartnerState(v);
+  const definirExibindoParceiro = useCallback((v: boolean) => {
+    setExibindoParceiroEstado(v);
   }, []);
 
   // ---------------------------------------------------------------- sessão
-  const refreshSession = useCallback(async () => {
+  const atualizarSessao = useCallback(async () => {
     try {
       const res = await fetch("/api/me");
       if (!res.ok) {
-        setSession(null);
+        setSessao(null);
         return;
       }
-      const me = (await res.json()) as { user: UserDto };
-      setSession(me.user);
+      const me = (await res.json()) as { usuario: UsuarioDto };
+      setSessao(me.usuario);
     } catch {
       // rede fora: mantém o estado atual
     }
@@ -116,140 +116,140 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     let alive = true;
     // agendado fora do corpo do effect (evita cascata de setState síncrono)
     const kick = setTimeout(() => {
-      void refreshSession().finally(() => {
-        if (alive) setReady(true);
+      void atualizarSessao().finally(() => {
+        if (alive) setPronto(true);
       });
     }, 0);
     return () => {
       alive = false;
       clearTimeout(kick);
     };
-  }, [refreshSession]);
+  }, [atualizarSessao]);
 
   // --------------------------------------------------------- push (debounce)
-  const push = useCallback(async () => {
-    if (!sessionRef.current) return;
-    setStatus("syncing");
+  const enviar = useCallback(async () => {
+    if (!sessaoRef.current) return;
+    setEstado("syncing");
     try {
       const res = await fetch("/api/data", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data: getSnapshot(), rev: revRef.current }),
+        body: JSON.stringify({ dados: getSnapshot(), rev: revRef.current }),
       });
       if (res.status === 409) {
         // outra sessão escreveu primeiro (last-write-wins) → adota o servidor
-        const conflict = (await res.json()) as { data: AppData | null; rev: number };
-        revRef.current = conflict.rev ?? 0;
-        if (conflict.data) replaceData(conflict.data);
-        setStatus("error");
+        const conflito = (await res.json()) as { dados: AppData | null; rev: number };
+        revRef.current = conflito.rev ?? 0;
+        if (conflito.dados) replaceData(conflito.dados);
+        setEstado("error");
         return;
       }
       if (!res.ok) {
-        setStatus("error");
+        setEstado("error");
         return;
       }
       const out = (await res.json()) as { rev: number };
       revRef.current = out.rev ?? revRef.current;
-      setStatus("synced");
+      setEstado("synced");
     } catch {
-      setStatus("error");
+      setEstado("error");
     }
   }, []);
 
   useEffect(() => {
-    if (!session) return;
+    if (!sessao) return;
     return subscribeMutations(() => {
-      if (pushTimer.current) clearTimeout(pushTimer.current);
-      pushTimer.current = setTimeout(() => void push(), PUSH_DEBOUNCE_MS);
+      if (timerPush.current) clearTimeout(timerPush.current);
+      timerPush.current = setTimeout(() => void enviar(), DEBOUNCE_PUSH_MS);
     });
-  }, [session, push]);
+  }, [sessao, enviar]);
 
   // ------------------------------------------------------------- pull (login)
-  const pull = useCallback(async () => {
-    if (!sessionRef.current) return;
+  const receber = useCallback(async () => {
+    if (!sessaoRef.current) return;
     // se há push pendente, não sobrescreve o local com o remoto (evita perder edição)
-    if (pushTimer.current) return;
-    setStatus("syncing");
+    if (timerPush.current) return;
+    setEstado("syncing");
     try {
       const res = await fetch("/api/data");
       if (!res.ok) {
-        setStatus("error");
+        setEstado("error");
         return;
       }
-      const remote = (await res.json()) as { data: AppData | null; rev: number };
-      revRef.current = remote.rev ?? 0;
+      const remoto = (await res.json()) as { dados: AppData | null; rev: number };
+      revRef.current = remoto.rev ?? 0;
 
-      const localDoc = getSnapshot();
-      const localHasData = (() => {
+      const docLocal = getSnapshot();
+      const localTemDados = (() => {
         try {
-          const raw = window.localStorage.getItem(STORAGE_KEY);
+          const raw = window.localStorage.getItem(CHAVE_ARMAZENAMENTO);
           return !!raw && (JSON.parse(raw) as AppData).semesters?.length > 0;
         } catch {
           return false;
         }
       })();
 
-      const remoteW = docWeight(remote.data);
-      const localW = localHasData ? docWeight(localDoc) : -1;
+      const pesoRemoto = pesoDocumento(remoto.dados);
+      const pesoLocal = localTemDados ? pesoDocumento(docLocal) : -1;
 
-      if (remote.data && remoteW >= localW) {
+      if (remoto.dados && pesoRemoto >= pesoLocal) {
         // nuvem igual ou mais completa → adota
-        replaceData(remote.data);
-        setStatus("synced");
-      } else if (localHasData && localW > remoteW) {
+        replaceData(remoto.dados);
+        setEstado("synced");
+      } else if (localTemDados && pesoLocal > pesoRemoto) {
         // local mais completo (conta nova com histórico local) → sobe o local
         const put = await fetch("/api/data", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ data: localDoc, rev: revRef.current }),
+          body: JSON.stringify({ dados: docLocal, rev: revRef.current }),
         });
         if (put.ok) {
           const out = (await put.json()) as { rev: number };
           revRef.current = out.rev ?? revRef.current;
-          setStatus("synced");
+          setEstado("synced");
         } else {
-          setStatus("error");
+          setEstado("error");
         }
       } else {
-        setStatus("idle");
+        setEstado("idle");
       }
     } catch {
-      setStatus("error");
+      setEstado("error");
     }
   }, []);
 
   // --------------------------------------------------------- parceiro (poll)
-  const loadPartner = useCallback(async () => {
-    if (!sessionRef.current) return;
+  const carregarParceiro = useCallback(async () => {
+    if (!sessaoRef.current) return;
     try {
       const res = await fetch("/api/couple");
       if (!res.ok) return;
       const out = (await res.json()) as {
-        partner: PartnerInfo | null;
-        partnerData: AppData | null;
+        parceiro: InfoParceiro | null;
+        dadosParceiro: AppData | null;
       };
-      setPartner(out.partner);
-      setPartnerData(out.partnerData);
-      if (!out.partner) setViewingPartnerState(false);
+      setParceiro(out.parceiro);
+      setDadosParceiro(out.dadosParceiro);
+      if (!out.parceiro) setExibindoParceiroEstado(false);
     } catch {
       // silencioso: o próximo poll tenta de novo
     }
   }, []);
 
   useEffect(() => {
-    if (!session) return;
+    if (!sessao) return;
     // agendado fora do corpo do effect (evita cascata de setState síncrono)
     const kick = setTimeout(() => {
-      void pull();
-      void loadPartner();
+      void receber();
+      void carregarParceiro();
     }, 0);
     const id = setInterval(() => {
-      void pull();
-      void loadPartner();
-    }, PARTNER_POLL_MS);
+      void receber();
+      void carregarParceiro();
+    }, INTERVALO_POLL_PARCEIRO_MS);
     const onFocus = () => {
-      void pull();
-      void loadPartner();
+      void receber();
+      void carregarParceiro();
     };
     window.addEventListener("focus", onFocus);
     return () => {
@@ -257,59 +257,59 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       clearInterval(id);
       window.removeEventListener("focus", onFocus);
     };
-  }, [session, pull, loadPartner]);
+  }, [sessao, receber, carregarParceiro]);
 
-  const signOut = useCallback(async () => {
+  const sair = useCallback(async () => {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } catch {
       // mesmo se falhar, limpamos o estado local
     }
     revRef.current = 0;
-    setSession(null);
-    setPartner(null);
-    setPartnerData(null);
-    setViewingPartnerState(false);
+    setSessao(null);
+    setParceiro(null);
+    setDadosParceiro(null);
+    setExibindoParceiroEstado(false);
   }, []);
 
-  const value = useMemo<SyncState>(() => {
+  const value = useMemo<EstadoSincronizacao>(() => {
     // fallback: usuário sem registros próprios + parceiro com dados →
     // exibe os dados do parceiro automaticamente (somente leitura)
-    const partnerFallback = !hasSubjects(localData) && hasSubjects(partnerData);
+    const fallbackParceiro = !temMaterias(dadosLocais) && temMaterias(dadosParceiro);
 
     return {
-      session,
-      ready,
-      status,
-      partner,
-      partnerData,
-      sessionData: localData,
-      viewingPartner: partnerFallback || (viewingPartner && !!partnerData),
-      setViewingPartner,
-      readOnly: partnerFallback || (viewingPartner && !!partnerData),
-      refreshPartner: () => void loadPartner(),
-      refreshSession,
-      signOut,
+      sessao,
+      pronto,
+      estado,
+      parceiro,
+      dadosParceiro,
+      dadosSessao: dadosLocais,
+      exibindoParceiro: fallbackParceiro || (exibindoParceiro && !!dadosParceiro),
+      definirExibindoParceiro,
+      somenteLeitura: fallbackParceiro || (exibindoParceiro && !!dadosParceiro),
+      atualizarParceiro: () => void carregarParceiro(),
+      atualizarSessao,
+      sair,
     };
   }, [
-    session,
-    ready,
-    status,
-    partner,
-    partnerData,
-    localData,
-    viewingPartner,
-    setViewingPartner,
-    loadPartner,
-    refreshSession,
-    signOut,
+    sessao,
+    pronto,
+    estado,
+    parceiro,
+    dadosParceiro,
+    dadosLocais,
+    exibindoParceiro,
+    definirExibindoParceiro,
+    carregarParceiro,
+    atualizarSessao,
+    sair,
   ]);
 
-  return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;
+  return <ContextoSync.Provider value={value}>{children}</ContextoSync.Provider>;
 }
 
-export function useSync(): SyncState {
-  const ctx = useContext(SyncContext);
-  if (!ctx) throw new Error("useSync deve ser usado dentro de <SyncProvider>");
+export function useSync(): EstadoSincronizacao {
+  const ctx = useContext(ContextoSync);
+  if (!ctx) throw new Error("useSync deve ser usado dentro de <ProvedorSync>");
   return ctx;
 }

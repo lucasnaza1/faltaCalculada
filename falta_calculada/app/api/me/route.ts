@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth/dal";
-import { toUserDto, type MeResponse } from "@/lib/auth/dto";
+import { obterUsuarioAtual } from "@/lib/auth/dal";
+import { paraUsuarioDto, type RespostaEu } from "@/lib/auth/dto";
 
 /** GET /api/me — usuário logado (ou 401). */
 export async function GET() {
-  const user = await getCurrentUser();
-  if (!user) {
+  const usuario = await obterUsuarioAtual();
+  if (!usuario) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   }
 
-  const payload: MeResponse = { user: toUserDto(user) };
+  const payload: RespostaEu = { usuario: paraUsuarioDto(usuario) };
   return NextResponse.json(payload);
 }

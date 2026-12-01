@@ -1,14 +1,60 @@
+# docker-compose.yml — produção (deploy via Coolify).
+#
+# Como funciona no Coolify:
+#   - Base Directory: /falta_calculada   |   Docker Compose Location: docker-compose.yml
+#   - A variável mágica SERVICE_URL_APP_3000 faz o Coolify gerar o domínio público
+#     e configurar o proxy (Traefik) para rotear até a porta 3000 do container.
+#   - Service_PASSWORD_POSTGRES é gerada automaticamente pelo Coolify e reutilizada
+#     pelo app e pelo banco.
+#   - NÃO publicamos `ports:` do app: o proxy do Coolify cuida da exposição externa.
+#
+# Variáveis a configurar na aba "Environment Variables" do Coolify:
+#   RESEND_API_KEY   -> chave do Resend (pode ficar vazia em testes; o link é logado)
+#   EMAIL_FROM       -> ex.: "faltaCalculada <nao-responda@seudominio.com>"
+#   POSTGRES_USER    -> opcional (padrão: faltacalc)
+#   POSTGRES_DB      -> opcional (padrão: faltacalc)
+
 services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      # Domínio público gerado pelo Coolify (expõe a porta interna 3000).
+      SERVICE_URL_APP_3000: ""
+      # URL pública do app (links de confirmação de e-mail).
+      APP_URL: ${SERVICE_URL_APP_3000}
+      # Conexão com o Postgres do próprio compose.
+      POSTGRES_USER: ${POSTGRES_USER:-faltacalc}
+      POSTGRES_DB: ${POSTGRES_DB:-faltacalc}
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-faltacalc}:${SERVICE_PASSWORD_POSTGRES}@db:5432/${POSTGRES_DB:-faltacalc}?schema=public
+      # Envio de e-mail (Resend).
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-faltaCalculada <onboarding@resend.dev>}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/entrar').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: faltacalc
-      POSTGRES_PASSWORD: faltacalc
-      POSTGRES_DB: faltacalc
-    ports:
-      # 5433 no host para não conflitar com um Postgres local em 5432
-      - "5433:5432"
+      POSTGRES_USER: ${POSTGRES_USER:-faltacalc}
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      POSTGRES_DB: ${POSTGRES_DB:-faltacalc}
     volumes:
       - faltacalc_pg:/var/lib/postgresql/data
     healthcheck:

@@ -1,19 +1,19 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth/dal";
-import { sendEmailVerification } from "@/lib/auth/verification";
+import { obterUsuarioAtual } from "@/lib/auth/dal";
+import { enviarConfirmacaoEmail } from "@/lib/auth/verification";
 
 /** POST /api/auth/resend-verification — reenvia o link para o usuário logado. */
 export async function POST() {
-  const user = await getCurrentUser();
-  if (!user) {
+  const usuario = await obterUsuarioAtual();
+  if (!usuario) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   }
-  if (user.emailVerified) {
+  if (usuario.emailVerificado) {
     return NextResponse.json({ error: "E-mail já confirmado." }, { status: 400 });
   }
 
   try {
-    await sendEmailVerification(user.id, user.email);
+    await enviarConfirmacaoEmail(usuario.id, usuario.email);
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json(

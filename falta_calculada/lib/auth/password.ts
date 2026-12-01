@@ -2,13 +2,10 @@
 
 import { hash, verify } from "@node-rs/argon2";
 
-export function hashPassword(password: string): Promise<string> {
-  return hash(password);
+export function gerarHashSenha(senha: string): Promise<string> {
+  return hash(senha);
 }
 
-export function verifyPassword(
-  passwordHash: string,
-  password: string,
-): Promise<boolean> {
-  return verify(passwordHash, password);
+export function verificarSenha(hashSenha: string, senha: string): Promise<boolean> {
+  return verify(hashSenha, senha);
 }

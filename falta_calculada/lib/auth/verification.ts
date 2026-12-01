@@ -1,34 +1,34 @@
 /** Emissão de tokens de confirmação de e-mail. */
 
 import { prisma } from "@/lib/db";
-import { sendVerificationEmail } from "./email";
-import { generateToken, hashToken } from "./tokens";
+import { enviarEmailConfirmacao } from "./email";
+import { gerarToken, gerarHashToken } from "./tokens";
 
 /** 24h de validade para o link de confirmação. */
-const VERIFY_TTL_MS = 1000 * 60 * 60 * 24;
+const DURACAO_CONFIRMACAO_MS = 1000 * 60 * 60 * 24;
 
 /** Cria um token novo (invalida os pendentes) e envia o e-mail de confirmação. */
-export async function sendEmailVerification(
-  userId: string,
+export async function enviarConfirmacaoEmail(
+  usuarioId: string,
   email: string,
 ): Promise<void> {
-  await prisma.emailToken.updateMany({
-    where: { userId, type: "VERIFY_EMAIL", usedAt: null },
-    data: { usedAt: new Date() },
+  await prisma.tokenEmail.updateMany({
+    where: { usuarioId, tipo: "VERIFICAR_EMAIL", usadoEm: null },
+    data: { usadoEm: new Date() },
   });
 
-  const token = generateToken();
-  await prisma.emailToken.create({
+  const token = gerarToken();
+  await prisma.tokenEmail.create({
     data: {
-      tokenHash: hashToken(token),
-      userId,
-      type: "VERIFY_EMAIL",
-      expiresAt: new Date(Date.now() + VERIFY_TTL_MS),
+      hashToken: gerarHashToken(token),
+      usuarioId,
+      tipo: "VERIFICAR_EMAIL",
+      expiraEm: new Date(Date.now() + DURACAO_CONFIRMACAO_MS),
     },
   });
 
   const base = process.env.APP_URL ?? "http://localhost:3000";
-  await sendVerificationEmail(
+  await enviarEmailConfirmacao(
     email,
     `${base}/api/auth/verify-email?token=${encodeURIComponent(token)}`,
   );

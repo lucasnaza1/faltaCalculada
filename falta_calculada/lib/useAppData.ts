@@ -9,8 +9,8 @@ import { getSnapshot, getServerSnapshot, subscribe } from "./store";
 import { useSync } from "./sync";
 
 export function useAppData(): { data: AppData; readOnly: boolean } {
-  const { partnerData, viewingPartner } = useSync();
+  const { dadosParceiro, exibindoParceiro } = useSync();
   const local = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  if (viewingPartner && partnerData) return { data: partnerData, readOnly: true };
+  if (exibindoParceiro && dadosParceiro) return { data: dadosParceiro, readOnly: true };
   return { data: local, readOnly: false };
 }

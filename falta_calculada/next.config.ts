@@ -3,6 +3,8 @@ import path from "path";
 
 const nextConfig: NextConfig = {
   /* config options here */
+  // Gera um servidor mínimo em .next/standalone para a imagem Docker de produção.
+  output: "standalone",
   experimental: {
     agentFeedback: true,
   },

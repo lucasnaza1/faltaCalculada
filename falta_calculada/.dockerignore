@@ -1,0 +1,30 @@
+# Dependências e artefatos de build (reconstruídos dentro da imagem)
+node_modules
+.next
+out
+build
+coverage
+
+# Controle de versão e arquivos locais
+.git
+.gitignore
+.gitattributes
+
+# Segredos — nunca vão para a imagem
+.env
+.env.*
+!.env.example
+
+# Docker / compose (não precisam ir no contexto de build)
+Dockerfile
+.dockerignore
+docker-compose.yml
+docker-compose.dev.yml
+
+# Logs, docs e caches
+*.log
+README.md
+AGENTS.md
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store

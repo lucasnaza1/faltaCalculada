@@ -1,58 +1,58 @@
 /** Sessões opacas: o token cru vai no cookie httpOnly, o SHA-256 fica no banco.
  *
  * `set`/`delete` de cookie só funcionam em Route Handler / Server Function —
- * por isso `createSession`/`revokeSession` são chamados apenas nas rotas de auth. */
+ * por isso `criarSessao`/`revogarSessao` são chamados apenas nas rotas de auth. */
 
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
-import { SESSION_COOKIE } from "./cookie";
-import { generateToken, hashToken } from "./tokens";
+import { COOKIE_SESSAO } from "./cookie";
+import { gerarToken, gerarHashToken } from "./tokens";
 
 /** 30 dias — o usuário permanece logado entre visitas. */
-const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
+const DURACAO_SESSAO_MS = 1000 * 60 * 60 * 24 * 30;
 
 /** Cria uma sessão no banco e grava o token cru no cookie httpOnly. */
-export async function createSession(userId: string): Promise<void> {
-  const token = generateToken();
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-  await prisma.session.create({
-    data: { tokenHash: hashToken(token), userId, expiresAt },
+export async function criarSessao(usuarioId: string): Promise<void> {
+  const token = gerarToken();
+  const expiraEm = new Date(Date.now() + DURACAO_SESSAO_MS);
+  await prisma.sessao.create({
+    data: { hashToken: gerarHashToken(token), usuarioId, expiraEm },
   });
   const jar = await cookies();
-  jar.set(SESSION_COOKIE, token, {
+  jar.set(COOKIE_SESSAO, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    expires: expiresAt,
+    expires: expiraEm,
   });
 }
 
 /** Usuário da sessão atual, ou `null`. Não altera cookies (seguro em qualquer contexto). */
-export async function getSessionUser() {
+export async function obterUsuarioSessao() {
   const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
+  const token = jar.get(COOKIE_SESSAO)?.value;
   if (!token) return null;
 
-  const session = await prisma.session.findUnique({
-    where: { tokenHash: hashToken(token) },
-    include: { user: true },
+  const sessao = await prisma.sessao.findUnique({
+    where: { hashToken: gerarHashToken(token) },
+    include: { usuario: true },
   });
-  if (!session) return null;
+  if (!sessao) return null;
 
-  if (session.expiresAt.getTime() < Date.now()) {
-    await prisma.session.delete({ where: { id: session.id } }).catch(() => {});
+  if (sessao.expiraEm.getTime() < Date.now()) {
+    await prisma.sessao.delete({ where: { id: sessao.id } }).catch(() => {});
     return null;
   }
-  return session.user;
+  return sessao.usuario;
 }
 
 /** Revoga a sessão atual (logout) e apaga o cookie. */
-export async function revokeSession(): Promise<void> {
+export async function revogarSessao(): Promise<void> {
   const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
+  const token = jar.get(COOKIE_SESSAO)?.value;
   if (token) {
-    await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } });
+    await prisma.sessao.deleteMany({ where: { hashToken: gerarHashToken(token) } });
   }
-  jar.delete(SESSION_COOKIE);
+  jar.delete(COOKIE_SESSAO);
 }

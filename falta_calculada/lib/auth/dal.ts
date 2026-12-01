@@ -1,11 +1,11 @@
 /** Data Access Layer: ponto único para saber "quem é o usuário logado". */
 
-import { getSessionUser } from "./session";
+import { obterUsuarioSessao } from "./session";
 
 /** Usuário autenticado ou `null` (nunca lança — bancos fora do ar viram "não logado"). */
-export async function getCurrentUser() {
+export async function obterUsuarioAtual() {
   try {
-    return await getSessionUser();
+    return await obterUsuarioSessao();
   } catch {
     return null;
   }

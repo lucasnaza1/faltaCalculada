@@ -62,7 +62,7 @@ function subscribe(listener: () => void) {
 }
 export { subscribe };
 
-/** Notificado a cada mutação local (o SyncProvider faz o push). */
+/** Notificado a cada mutação local (o ProvedorSync faz o push). */
 const mutationListeners = new Set<() => void>();
 
 export function uid(prefix: string): string {
@@ -104,7 +104,7 @@ export function importData(next: AppData) {
   persist(next);
 }
 
-/** Assina mutações locais (para o SyncProvider fazer push debounced). */
+/** Assina mutações locais (para o ProvedorSync fazer push debounced). */
 export function subscribeMutations(listener: () => void): () => void {
   mutationListeners.add(listener);
   return () => {

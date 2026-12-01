@@ -22,7 +22,7 @@ import type { AppData } from "@/lib/types";
 import { PartnerSwitch } from "@/components/PartnerSwitch";
 
 export default function ConfiguracoesPage() {
-  const { session, partner, refreshPartner, signOut } = useSync();
+  const { sessao, parceiro, atualizarParceiro, sair } = useSync();
   const { theme, toggle } = useTheme();
 
   const [invite, setInvite] = useState<string | null>(null);
@@ -38,26 +38,26 @@ export default function ConfiguracoesPage() {
   const [resendOk, setResendOk] = useState(false);
 
   useEffect(() => {
-    if (!session) return;
+    if (!sessao) return;
     // carrega convite ativo (não usado, não expirado)
     void (async () => {
       try {
         const res = await fetch("/api/couple/invite");
         if (!res.ok) return;
-        const out = (await res.json()) as { code: string | null };
-        setInvite(out.code);
+        const out = (await res.json()) as { codigo: string | null };
+        setInvite(out.codigo);
       } catch {
         // silencioso
       }
     })();
-  }, [session]);
+  }, [sessao]);
 
   const generateInvite = useCallback(async () => {
     setInviteBusy(true);
     try {
       const res = await fetch("/api/couple/invite", { method: "POST" });
-      const out = (await res.json().catch(() => null)) as { code?: string } | null;
-      if (res.ok && out?.code) setInvite(out.code);
+      const out = (await res.json().catch(() => null)) as { codigo?: string } | null;
+      if (res.ok && out?.codigo) setInvite(out.codigo);
     } finally {
       setInviteBusy(false);
     }
@@ -65,19 +65,19 @@ export default function ConfiguracoesPage() {
 
   async function acceptInvite(e: React.FormEvent) {
     e.preventDefault();
-    if (!session) return;
+    if (!sessao) return;
     setAcceptBusy(true);
     setAcceptError(null);
     try {
       const res = await fetch("/api/couple/accept", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: codeInput.trim().toUpperCase() }),
+        body: JSON.stringify({ codigo: codeInput.trim().toUpperCase() }),
       });
       const out = (await res.json().catch(() => null)) as { error?: string } | null;
       if (res.ok) {
         setAccepted(true);
-        refreshPartner();
+        atualizarParceiro();
       } else {
         setAcceptError(
           out?.error ?? "Código inválido, expirado ou já usado. Peça um novo.",
@@ -137,7 +137,7 @@ export default function ConfiguracoesPage() {
   }
 
   // gate do AuthGate garante sessão; seguro apenas aguardar
-  if (!session) {
+  if (!sessao) {
     return <p className="pt-10 text-center text-muted">Carregando…</p>;
   }
 
@@ -146,13 +146,13 @@ export default function ConfiguracoesPage() {
       <header>
         <h1 className="text-2xl font-bold tracking-tight">Configurações</h1>
         <p className="mt-1 text-sm text-muted">
-          {session.email}
-          {partner && ` · conectado com ${partner.displayName}`}
+          {sessao.email}
+          {parceiro && ` · conectado com ${parceiro.nomeExibicao}`}
         </p>
       </header>
 
       {/* -------------------------------------------- confirmação de e-mail */}
-      {!session.emailVerified && (
+      {!sessao.emailVerificado && (
         <section
           aria-labelledby="verificar-email"
           className="flex flex-col gap-3 rounded-2xl border border-warning/30 bg-warning/10 p-4"
@@ -162,7 +162,7 @@ export default function ConfiguracoesPage() {
             Confirme seu e-mail
           </h2>
           <p className="text-sm text-muted">
-            Enviamos um link de confirmação para <strong>{session.email}</strong>.
+            Enviamos um link de confirmação para <strong>{sessao.email}</strong>.
             Confirmar mantém a conta protegida.
           </p>
           <button
@@ -222,11 +222,11 @@ export default function ConfiguracoesPage() {
       <PartnerSwitch />
 
       {/* ------------------------------------------------- vínculo do casal */}
-      {partner ? (
+      {parceiro ? (
         <div className="flex items-start gap-3 rounded-2xl border border-success/30 bg-success/10 p-4 text-sm">
           <Heart className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden />
           <p>
-            Vinculado com <strong>{partner.displayName}</strong>. Alterne entre
+            Vinculado com <strong>{parceiro.nomeExibicao}</strong>. Alterne entre
             os dados na seção &quot;Visualização de dados&quot; acima.
           </p>
         </div>
@@ -366,7 +366,7 @@ export default function ConfiguracoesPage() {
 
       <button
         type="button"
-        onClick={() => void signOut()}
+        onClick={() => void sair()}
         className="mt-2 flex items-center justify-center gap-2 rounded-xl border border-soft py-2.5 text-sm font-medium text-muted transition-colors hover:border-danger/40 hover:text-danger"
       >
         <LogOut className="h-4 w-4" aria-hidden /> Sair da conta

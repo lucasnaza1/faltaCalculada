@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { Loader2 } from "lucide-react";
 import { StoreProvider } from "@/lib/store";
-import { SyncProvider, useSync } from "@/lib/sync";
+import { ProvedorSync, useSync } from "@/lib/sync";
 import { BottomNav } from "./BottomNav";
 
 /** Gate de autenticação obrigatório.
@@ -12,20 +12,20 @@ import { BottomNav } from "./BottomNav";
  * - Sem sessão → redireciona para /entrar (exceto na própria /entrar).
  * - Sessão persistida em cookie/localStorage: loga uma vez só. */
 function AuthGate({ children }: { children: React.ReactNode }) {
-  const { session, ready } = useSync();
+  const { sessao, pronto } = useSync();
   const pathname = usePathname();
   const router = useRouter();
 
   const isAuthPage = pathname === "/entrar";
 
   useEffect(() => {
-    if (ready && !session && !isAuthPage) {
+    if (pronto && !sessao && !isAuthPage) {
       router.replace("/entrar");
     }
-  }, [ready, session, isAuthPage, router]);
+  }, [pronto, sessao, isAuthPage, router]);
 
   // aguardando verificação de sessão
-  if (!ready) {
+  if (!pronto) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-primary" aria-label="Carregando" />
@@ -38,7 +38,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
-    <SyncProvider>
+    <ProvedorSync>
       <StoreProvider>
         <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col">
           <main className="flex-1 px-4 pb-28 pt-6">
@@ -47,6 +47,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <BottomNav />
         </div>
       </StoreProvider>
-    </SyncProvider>
+    </ProvedorSync>
   );
 }

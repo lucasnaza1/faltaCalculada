@@ -1,6 +1,7 @@
 // Schema Prisma — faltaCalculada
 // Um usuário tem uma conta (email+senha), uma sessão opaca por dispositivo,
-// um documento JSONB versionado (rev) e, opcionalmente, um casal (couple).
+// um documento JSONB versionado (rev) e, opcionalmente, um casal.
+// Nomenclatura de tabelas e colunas em português (pt-BR).
 
 generator client {
   provider = "prisma-client-js"
@@ -11,81 +12,81 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model User {
-  id            String    @id @default(cuid())
-  email         String    @unique
-  passwordHash  String
-  displayName   String?
-  emailVerified DateTime?
-  coupleId      String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+model Usuario {
+  id              String    @id @default(cuid())
+  email           String    @unique
+  hashSenha       String
+  nomeExibicao    String?
+  emailVerificado DateTime?
+  casalId         String?
+  criadoEm        DateTime  @default(now())
+  atualizadoEm    DateTime  @updatedAt
 
-  couple      Couple?       @relation("CoupleMembers", fields: [coupleId], references: [id], onDelete: SetNull)
-  sessions    Session[]
-  emailTokens EmailToken[]
-  document    UserDocument?
-  invites     PairInvite[]
+  casal       Casal?            @relation("MembrosCasal", fields: [casalId], references: [id], onDelete: SetNull)
+  sessoes     Sessao[]
+  tokensEmail TokenEmail[]
+  documento   DocumentoUsuario?
+  convites    ConvitePar[]
 
-  @@index([coupleId])
+  @@index([casalId])
 }
 
-model Couple {
-  id        String   @id @default(cuid())
-  createdAt DateTime @default(now())
-  members   User[]   @relation("CoupleMembers")
+model Casal {
+  id       String    @id @default(cuid())
+  criadoEm DateTime  @default(now())
+  membros  Usuario[] @relation("MembrosCasal")
 }
 
-model Session {
-  id         String   @id @default(cuid())
-  tokenHash  String   @unique
-  userId     String
-  expiresAt  DateTime
-  createdAt  DateTime @default(now())
-  lastSeenAt DateTime @default(now())
+model Sessao {
+  id               String   @id @default(cuid())
+  hashToken        String   @unique
+  usuarioId        String
+  expiraEm         DateTime
+  criadoEm         DateTime @default(now())
+  vistoPorUltimoEm DateTime @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
+  @@index([usuarioId])
 }
 
-enum EmailTokenType {
-  VERIFY_EMAIL
-  RESET_PASSWORD
+enum TipoTokenEmail {
+  VERIFICAR_EMAIL
+  REDEFINIR_SENHA
 }
 
-model EmailToken {
+model TokenEmail {
   id        String         @id @default(cuid())
-  tokenHash String         @unique
-  userId    String
-  type      EmailTokenType
-  expiresAt DateTime
-  usedAt    DateTime?
-  createdAt DateTime       @default(now())
+  hashToken String         @unique
+  usuarioId String
+  tipo      TipoTokenEmail
+  expiraEm  DateTime
+  usadoEm   DateTime?
+  criadoEm  DateTime       @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
+  @@index([usuarioId])
 }
 
-model PairInvite {
+model ConvitePar {
   id          String   @id @default(cuid())
-  code        String   @unique
-  createdById String
-  used        Boolean  @default(false)
-  expiresAt   DateTime
-  createdAt   DateTime @default(now())
+  codigo      String   @unique
+  criadoPorId String
+  usado       Boolean  @default(false)
+  expiraEm    DateTime
+  criadoEm    DateTime @default(now())
 
-  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  criadoPor Usuario @relation(fields: [criadoPorId], references: [id], onDelete: Cascade)
 
-  @@index([createdById])
+  @@index([criadoPorId])
 }
 
-model UserDocument {
-  userId    String   @id
-  data      Json
-  rev       Int      @default(1)
-  updatedAt DateTime @updatedAt
+model DocumentoUsuario {
+  usuarioId    String   @id
+  dados        Json
+  rev          Int      @default(1)
+  atualizadoEm DateTime @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
 }

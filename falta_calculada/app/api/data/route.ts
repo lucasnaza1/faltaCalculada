@@ -1,62 +1,62 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth/dal";
+import { obterUsuarioAtual } from "@/lib/auth/dal";
 
 /** GET /api/data — documento (JSONB) do usuário logado. */
 export async function GET() {
-  const user = await getCurrentUser();
-  if (!user) {
+  const usuario = await obterUsuarioAtual();
+  if (!usuario) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   }
 
-  const doc = await prisma.userDocument.findUnique({
-    where: { userId: user.id },
+  const doc = await prisma.documentoUsuario.findUnique({
+    where: { usuarioId: usuario.id },
   });
-  return NextResponse.json({ data: doc?.data ?? null, rev: doc?.rev ?? 0 });
+  return NextResponse.json({ dados: doc?.dados ?? null, rev: doc?.rev ?? 0 });
 }
 
 /** PUT /api/data — grava o documento. `rev` desatualizado → 409 (last-write-wins
  * resolvido no cliente, que adota a versão do servidor). */
 export async function PUT(request: Request) {
-  const user = await getCurrentUser();
-  if (!user) {
+  const usuario = await obterUsuarioAtual();
+  if (!usuario) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => null)) as {
-    data?: unknown;
+  const corpo = (await request.json().catch(() => null)) as {
+    dados?: unknown;
     rev?: unknown;
   } | null;
-  if (!body || typeof body !== "object" || body.data == null) {
+  if (!corpo || typeof corpo !== "object" || corpo.dados == null) {
     return NextResponse.json({ error: "Documento ausente." }, { status: 400 });
   }
-  const incomingRev = typeof body.rev === "number" ? body.rev : 0;
+  const revRecebida = typeof corpo.rev === "number" ? corpo.rev : 0;
 
-  const current = await prisma.userDocument.findUnique({
-    where: { userId: user.id },
+  const atual = await prisma.documentoUsuario.findUnique({
+    where: { usuarioId: usuario.id },
   });
-  const currentRev = current?.rev ?? 0;
+  const revAtual = atual?.rev ?? 0;
 
-  if (incomingRev !== currentRev) {
+  if (revRecebida !== revAtual) {
     return NextResponse.json(
-      { error: "conflito", data: current?.data ?? null, rev: currentRev },
+      { error: "conflito", dados: atual?.dados ?? null, rev: revAtual },
       { status: 409 },
     );
   }
 
-  const saved = await prisma.userDocument.upsert({
-    where: { userId: user.id },
+  const salvo = await prisma.documentoUsuario.upsert({
+    where: { usuarioId: usuario.id },
     create: {
-      userId: user.id,
-      data: body.data as Prisma.InputJsonValue,
+      usuarioId: usuario.id,
+      dados: corpo.dados as Prisma.InputJsonValue,
       rev: 1,
     },
     update: {
-      data: body.data as Prisma.InputJsonValue,
-      rev: currentRev + 1,
+      dados: corpo.dados as Prisma.InputJsonValue,
+      rev: revAtual + 1,
     },
   });
 
-  return NextResponse.json({ ok: true, rev: saved.rev });
+  return NextResponse.json({ ok: true, rev: salvo.rev });
 }
